@@ -1,0 +1,1143 @@
+import { useEffect, useMemo, useState } from "react";
+import axios from "axios";
+
+const host = window.location.hostname;
+const DEVICE_API = `http://${host}:8001`;
+const SUPPORT_API = `http://${host}:8004`;
+const PRINT_API = `http://${host}:8002`;
+const EXPERIENCE_API = `http://${host}:8003`;
+const SECURITY_API = `http://${host}:8005`;
+
+function countBy(items, key) {
+  return items.reduce((acc, item) => {
+    const value = item[key] || "unknown";
+    acc[value] = (acc[value] || 0) + 1;
+    return acc;
+  }, {});
+}
+
+function MiniBarChart({ title, data }) {
+  const entries = Object.entries(data);
+  const max = Math.max(...entries.map(([, value]) => value), 1);
+  return (
+    <div className="panel">
+      <h2>{title}</h2>
+      <div style={{ display: "grid", gap: "0.75rem" }}>
+        {entries.length === 0 && <p className="small">No data available</p>}
+        {entries.map(([label, value]) => (
+          <div key={label}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.25rem" }}>
+              <span>{label}</span>
+              <strong>{value}</strong>
+            </div>
+            <div style={{ width: "100%", background: "#e5e7eb", borderRadius: "999px", height: "12px", overflow: "hidden" }}>
+              <div style={{ width: `${(value / max) * 100}%`, background: "#2563eb", height: "12px" }} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function NavButton({ active, onClick, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{
+        padding: "0.7rem 1rem",
+        borderRadius: "10px",
+        border: active ? "2px solid #2563eb" : "1px solid #d1d5db",
+        background: active ? "#eff6ff" : "white",
+        cursor: "pointer",
+        fontWeight: active ? 700 : 500
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function KpiCard({ title, value, subtitle }) {
+  return (
+    <div className="card">
+      <h2>{title}</h2>
+      <p className="big">{value}</p>
+      {subtitle ? <p className="small">{subtitle}</p> : null}
+    </div>
+  );
+}
+
+function EditPanel({ title, children, onClose }) {
+  return (
+    <section className="panel" style={{ marginBottom: "1rem", border: "2px solid #2563eb" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem" }}>
+        <h2>{title}</h2>
+        <button type="button" onClick={onClose}>Close</button>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export default function App() {
+  const [page, setPage] = useState("dashboard");
+
+  const [devices, setDevices] = useState([]);
+  const [cases, setCases] = useState([]);
+  const [printers, setPrinters] = useState([]);
+  const [experiences, setExperiences] = useState([]);
+  const [securityEvents, setSecurityEvents] = useState([]);
+  const [opsAudit, setOpsAudit] = useState([]);
+
+  const [deviceMeta, setDeviceMeta] = useState({ regions: [], statuses: [] });
+  const [caseMeta, setCaseMeta] = useState({ regions: [], statuses: [], severities: [] });
+  const [printMeta, setPrintMeta] = useState({ regions: [], queue_statuses: [], printer_statuses: [] });
+  const [experienceMeta, setExperienceMeta] = useState({ regions: [], statuses: [] });
+  const [securityMeta, setSecurityMeta] = useState({ regions: [], severities: [], sources: [], statuses: [] });
+
+  const [authMessage, setAuthMessage] = useState("");
+  const [deviceMessage, setDeviceMessage] = useState("");
+  const [caseMessage, setCaseMessage] = useState("");
+  const [printMessage, setPrintMessage] = useState("");
+  const [experienceMessage, setExperienceMessage] = useState("");
+  const [securityMessage, setSecurityMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const [editingCase, setEditingCase] = useState(null);
+  const [editingExperience, setEditingExperience] = useState(null);
+  const [editingSecurity, setEditingSecurity] = useState(null);
+  const [editingPrinter, setEditingPrinter] = useState(null);
+
+  const [opsSearch, setOpsSearch] = useState("");
+  const [opsServiceFilter, setOpsServiceFilter] = useState("all");
+  const [opsActionFilter, setOpsActionFilter] = useState("all");
+  const [opsActorFilter, setOpsActorFilter] = useState("all");
+
+  const [loginForm, setLoginForm] = useState({ username: "admin", password: "admin123" });
+  const [session, setSession] = useState(() => {
+    const saved = localStorage.getItem("gop-session");
+    return saved ? JSON.parse(saved) : null;
+  });
+
+  const [deviceForm, setDeviceForm] = useState({
+    device_id: "",
+    serial_number: "",
+    user_name: "",
+    region: "us-east",
+    model: "EliteBook 840",
+    status: "active",
+    firmware_version: "1.0.0"
+  });
+
+  const [caseForm, setCaseForm] = useState({
+    case_id: "",
+    device_id: "",
+    region: "us-east",
+    severity: "medium",
+    status: "open",
+    summary: ""
+  });
+
+  const [printForm, setPrintForm] = useState({
+    printer_id: "",
+    site_name: "",
+    region: "us-east",
+    queue_status: "healthy",
+    printer_status: "online",
+    toner_level: 100,
+    failed_jobs: 0,
+    model: "HP LaserJet Enterprise MFP"
+  });
+
+  const [experienceForm, setExperienceForm] = useState({
+    endpoint_id: "",
+    app_name: "",
+    region: "us-east",
+    status: "healthy",
+    latency_ms: 100,
+    availability_pct: 99.9,
+    error_rate_pct: 0.1,
+    active_users: 100
+  });
+
+  const [securityForm, setSecurityForm] = useState({
+    event_id: "",
+    title: "",
+    source: "identity",
+    severity: "medium",
+    region: "us-east",
+    status: "open",
+    asset_id: "",
+    correlation_key: "",
+    description: ""
+  });
+
+  const authHeaders = useMemo(() => {
+    if (!session?.token) return {};
+    return { Authorization: `Bearer ${session.token}` };
+  }, [session]);
+
+  const canEdit = session?.role === "operator" || session?.role === "admin";
+  const isAdmin = session?.role === "admin";
+
+  useEffect(() => {
+    if (session) localStorage.setItem("gop-session", JSON.stringify(session));
+    else localStorage.removeItem("gop-session");
+  }, [session]);
+
+  async function login() {
+    setAuthMessage("");
+    setLoading(true);
+    try {
+      const [deviceLogin] = await Promise.all([
+        axios.post(`${DEVICE_API}/auth/login`, loginForm),
+        axios.post(`${SUPPORT_API}/auth/login`, loginForm),
+        axios.post(`${PRINT_API}/auth/login`, loginForm),
+        axios.post(`${EXPERIENCE_API}/auth/login`, loginForm),
+        axios.post(`${SECURITY_API}/auth/login`, loginForm),
+      ]);
+      setSession({
+        username: deviceLogin.data.username,
+        role: deviceLogin.data.role,
+        token: deviceLogin.data.access_token,
+      });
+      setAuthMessage(`Logged in as ${deviceLogin.data.username} (${deviceLogin.data.role})`);
+      setPage("dashboard");
+    } catch (err) {
+      setAuthMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function logout() {
+    setSession(null);
+    setDevices([]);
+    setCases([]);
+    setPrinters([]);
+    setExperiences([]);
+    setSecurityEvents([]);
+    setOpsAudit([]);
+    setEditingCase(null);
+    setEditingExperience(null);
+    setEditingSecurity(null);
+    setEditingPrinter(null);
+    setAuthMessage("Logged out");
+    setPage("login");
+  }
+
+  async function loadData() {
+    if (!session?.token) return;
+
+    const [d, c, p, e, s, da, sa, pa, ea, sea, dm, cm, pm, em, sm] = await Promise.all([
+      axios.get(`${DEVICE_API}/devices?limit=50&offset=0&sort_by=device_id&sort_order=asc`, { headers: authHeaders }),
+      axios.get(`${SUPPORT_API}/cases?limit=50&offset=0&sort_by=case_id&sort_order=asc`, { headers: authHeaders }),
+      axios.get(`${PRINT_API}/printers?limit=50&offset=0&sort_by=printer_id&sort_order=asc`, { headers: authHeaders }),
+      axios.get(`${EXPERIENCE_API}/experiences?limit=50&offset=0&sort_by=endpoint_id&sort_order=asc`, { headers: authHeaders }),
+      axios.get(`${SECURITY_API}/events?limit=50&offset=0&sort_by=event_id&sort_order=asc`, { headers: authHeaders }),
+      axios.get(`${DEVICE_API}/audit-logs?limit=50&offset=0&sort_by=id&sort_order=desc`, { headers: authHeaders }),
+      axios.get(`${SUPPORT_API}/audit-logs?limit=50&offset=0&sort_by=id&sort_order=desc`, { headers: authHeaders }),
+      axios.get(`${PRINT_API}/audit-logs?limit=50&offset=0&sort_by=id&sort_order=desc`, { headers: authHeaders }),
+      axios.get(`${EXPERIENCE_API}/audit-logs?limit=50&offset=0&sort_by=id&sort_order=desc`, { headers: authHeaders }),
+      axios.get(`${SECURITY_API}/audit-logs?limit=50&offset=0&sort_by=id&sort_order=desc`, { headers: authHeaders }),
+      axios.get(`${DEVICE_API}/metadata`, { headers: authHeaders }),
+      axios.get(`${SUPPORT_API}/metadata`, { headers: authHeaders }),
+      axios.get(`${PRINT_API}/metadata`, { headers: authHeaders }),
+      axios.get(`${EXPERIENCE_API}/metadata`, { headers: authHeaders }),
+      axios.get(`${SECURITY_API}/metadata`, { headers: authHeaders }),
+    ]);
+
+    setDevices(d.data.items || []);
+    setCases(c.data.items || []);
+    setPrinters(p.data.items || []);
+    setExperiences(e.data.items || []);
+    setSecurityEvents(s.data.items || []);
+
+    const combinedAudit = [
+      ...(da.data.items || []),
+      ...(sa.data.items || []),
+      ...(pa.data.items || []),
+      ...(ea.data.items || []),
+      ...(sea.data.items || []),
+    ].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+    setOpsAudit(combinedAudit);
+
+    setDeviceMeta(dm.data || {});
+    setCaseMeta(cm.data || {});
+    setPrintMeta(pm.data || {});
+    setExperienceMeta(em.data || {});
+    setSecurityMeta(sm.data || {});
+  }
+
+  useEffect(() => {
+    if (session?.token) {
+      loadData().catch((err) => setAuthMessage(`Error: ${err?.response?.data?.detail || err.message}`));
+    }
+  }, [session?.token]);
+
+  async function submitDevice(e) {
+    e.preventDefault();
+    setLoading(true);
+    setDeviceMessage("");
+    try {
+      const res = await axios.post(`${DEVICE_API}/devices`, deviceForm, { headers: authHeaders });
+      setDeviceMessage(`Success: ${res.data.message}`);
+      await loadData();
+    } catch (err) {
+      setDeviceMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitCase(e) {
+    e.preventDefault();
+    setLoading(true);
+    setCaseMessage("");
+    try {
+      const res = await axios.post(`${SUPPORT_API}/cases`, caseForm, { headers: authHeaders });
+      setCaseMessage(`Success: ${res.data.message}`);
+      await loadData();
+    } catch (err) {
+      setCaseMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function saveCaseEdit(e) {
+    e.preventDefault();
+    if (!editingCase) return;
+    setLoading(true);
+    setCaseMessage("");
+    try {
+      const payload = { region: editingCase.region, severity: editingCase.severity, status: editingCase.status, summary: editingCase.summary };
+      const res = await axios.put(`${SUPPORT_API}/cases/${editingCase.case_id}`, payload, { headers: authHeaders });
+      setCaseMessage(`Success: ${res.data.message}`);
+      setEditingCase(null);
+      await loadData();
+    } catch (err) {
+      setCaseMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function closeCase(caseId) {
+    setLoading(true);
+    setCaseMessage("");
+    try {
+      const res = await axios.put(`${SUPPORT_API}/cases/${caseId}`, { status: "closed" }, { headers: authHeaders });
+      setCaseMessage(`Success: ${res.data.message}`);
+      await loadData();
+    } catch (err) {
+      setCaseMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function deleteCase(caseId) {
+    if (!window.confirm(`Delete case ${caseId}?`)) return;
+    setLoading(true);
+    setCaseMessage("");
+    try {
+      const res = await axios.delete(`${SUPPORT_API}/cases/${caseId}`, { headers: authHeaders });
+      setCaseMessage(`Success: ${res.data.message}`);
+      await loadData();
+    } catch (err) {
+      setCaseMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitPrinter(e) {
+    e.preventDefault();
+    setLoading(true);
+    setPrintMessage("");
+    try {
+      const res = await axios.post(`${PRINT_API}/printers`, {
+        ...printForm,
+        toner_level: Number(printForm.toner_level),
+        failed_jobs: Number(printForm.failed_jobs),
+      }, { headers: authHeaders });
+      setPrintMessage(`Success: ${res.data.message}`);
+      await loadData();
+    } catch (err) {
+      setPrintMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function savePrinterEdit(e) {
+    e.preventDefault();
+    if (!editingPrinter) return;
+    setLoading(true);
+    setPrintMessage("");
+    try {
+      const payload = {
+        site_name: editingPrinter.site_name,
+        region: editingPrinter.region,
+        queue_status: editingPrinter.queue_status,
+        printer_status: editingPrinter.printer_status,
+        toner_level: Number(editingPrinter.toner_level),
+        failed_jobs: Number(editingPrinter.failed_jobs),
+        model: editingPrinter.model,
+      };
+      const res = await axios.put(`${PRINT_API}/printers/${editingPrinter.printer_id}`, payload, { headers: authHeaders });
+      setPrintMessage(`Success: ${res.data.message}`);
+      setEditingPrinter(null);
+      await loadData();
+    } catch (err) {
+      setPrintMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function markPrinterState(printerId, queueStatus, printerStatus) {
+    setLoading(true);
+    setPrintMessage("");
+    try {
+      const res = await axios.put(`${PRINT_API}/printers/${printerId}`, { queue_status: queueStatus, printer_status: printerStatus }, { headers: authHeaders });
+      setPrintMessage(`Success: ${res.data.message}`);
+      await loadData();
+    } catch (err) {
+      setPrintMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitExperience(e) {
+    e.preventDefault();
+    setLoading(true);
+    setExperienceMessage("");
+    try {
+      const res = await axios.post(`${EXPERIENCE_API}/experiences`, {
+        ...experienceForm,
+        latency_ms: Number(experienceForm.latency_ms),
+        availability_pct: Number(experienceForm.availability_pct),
+        error_rate_pct: Number(experienceForm.error_rate_pct),
+        active_users: Number(experienceForm.active_users),
+      }, { headers: authHeaders });
+      setExperienceMessage(`Success: ${res.data.message}`);
+      await loadData();
+    } catch (err) {
+      setExperienceMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function saveExperienceEdit(e) {
+    e.preventDefault();
+    if (!editingExperience) return;
+    setLoading(true);
+    setExperienceMessage("");
+    try {
+      const payload = {
+        app_name: editingExperience.app_name,
+        region: editingExperience.region,
+        status: editingExperience.status,
+        latency_ms: Number(editingExperience.latency_ms),
+        availability_pct: Number(editingExperience.availability_pct),
+        error_rate_pct: Number(editingExperience.error_rate_pct),
+        active_users: Number(editingExperience.active_users),
+      };
+      const res = await axios.put(`${EXPERIENCE_API}/experiences/${editingExperience.endpoint_id}`, payload, { headers: authHeaders });
+      setExperienceMessage(`Success: ${res.data.message}`);
+      setEditingExperience(null);
+      await loadData();
+    } catch (err) {
+      setExperienceMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function markExperienceStatus(endpointId, newStatus) {
+    setLoading(true);
+    setExperienceMessage("");
+    try {
+      const res = await axios.put(`${EXPERIENCE_API}/experiences/${endpointId}`, { status: newStatus }, { headers: authHeaders });
+      setExperienceMessage(`Success: ${res.data.message}`);
+      await loadData();
+    } catch (err) {
+      setExperienceMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitSecurityEvent(e) {
+    e.preventDefault();
+    setLoading(true);
+    setSecurityMessage("");
+    try {
+      const res = await axios.post(`${SECURITY_API}/events`, securityForm, { headers: authHeaders });
+      setSecurityMessage(`Success: ${res.data.message}`);
+      await loadData();
+    } catch (err) {
+      setSecurityMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function saveSecurityEdit(e) {
+    e.preventDefault();
+    if (!editingSecurity) return;
+    setLoading(true);
+    setSecurityMessage("");
+    try {
+      const payload = {
+        title: editingSecurity.title,
+        source: editingSecurity.source,
+        severity: editingSecurity.severity,
+        region: editingSecurity.region,
+        status: editingSecurity.status,
+        asset_id: editingSecurity.asset_id,
+        correlation_key: editingSecurity.correlation_key,
+        description: editingSecurity.description,
+      };
+      const res = await axios.put(`${SECURITY_API}/events/${editingSecurity.event_id}`, payload, { headers: authHeaders });
+      setSecurityMessage(`Success: ${res.data.message}`);
+      setEditingSecurity(null);
+      await loadData();
+    } catch (err) {
+      setSecurityMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function markSecurityStatus(eventId, newStatus) {
+    setLoading(true);
+    setSecurityMessage("");
+    try {
+      const res = await axios.put(`${SECURITY_API}/events/${eventId}`, { status: newStatus }, { headers: authHeaders });
+      setSecurityMessage(`Success: ${res.data.message}`);
+      await loadData();
+    } catch (err) {
+      setSecurityMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function deletePrinter(printerId) {
+    if (!window.confirm(`Delete printer ${printerId}?`)) return;
+    setLoading(true);
+    setPrintMessage("");
+    try {
+      const res = await axios.delete(`${PRINT_API}/printers/${printerId}`, { headers: authHeaders });
+      setPrintMessage(`Success: ${res.data.message}`);
+      await loadData();
+    } catch (err) {
+      setPrintMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function deleteExperience(endpointId) {
+    if (!window.confirm(`Delete experience ${endpointId}?`)) return;
+    setLoading(true);
+    setExperienceMessage("");
+    try {
+      const res = await axios.delete(`${EXPERIENCE_API}/experiences/${endpointId}`, { headers: authHeaders });
+      setExperienceMessage(`Success: ${res.data.message}`);
+      await loadData();
+    } catch (err) {
+      setExperienceMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function deleteSecurityEvent(eventId) {
+    if (!window.confirm(`Delete security event ${eventId}?`)) return;
+    setLoading(true);
+    setSecurityMessage("");
+    try {
+      const res = await axios.delete(`${SECURITY_API}/events/${eventId}`, { headers: authHeaders });
+      setSecurityMessage(`Success: ${res.data.message}`);
+      await loadData();
+    } catch (err) {
+      setSecurityMessage(`Error: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const nav = session?.token ? ["dashboard", "devices", "cases", "print", "experience", "security", "operations"] : ["login"];
+  const deviceStatusCounts = useMemo(() => countBy(devices, "status"), [devices]);
+  const caseStatusCounts = useMemo(() => countBy(cases, "status"), [cases]);
+  const printQueueCounts = useMemo(() => countBy(printers, "queue_status"), [printers]);
+  const securitySeverityCounts = useMemo(() => countBy(securityEvents, "severity"), [securityEvents]);
+
+  const openCases = cases.filter((c) => c.status !== "closed").length;
+  const printersNeedingAttention = printers.filter((p) => ["degraded", "offline", "jammed"].includes(p.queue_status) || ["warning", "offline"].includes(p.printer_status)).length;
+  const degradedExperiences = experiences.filter((e) => e.status !== "healthy").length;
+  const activeSecurityEvents = securityEvents.filter((s) => s.status === "open" || s.status === "investigating").length;
+
+  const opServices = [...new Set(opsAudit.map((x) => x.service).filter(Boolean))].sort();
+  const opActions = [...new Set(opsAudit.map((x) => x.action).filter(Boolean))].sort();
+  const opActors = [...new Set(opsAudit.map((x) => x.actor).filter(Boolean))].sort();
+
+  const filteredOpsAudit = useMemo(() => {
+    const q = opsSearch.trim().toLowerCase();
+    return opsAudit.filter((item) => {
+      const matchesSearch =
+        q === "" ||
+        item.service?.toLowerCase().includes(q) ||
+        item.actor?.toLowerCase().includes(q) ||
+        item.role?.toLowerCase().includes(q) ||
+        item.action?.toLowerCase().includes(q) ||
+        item.resource_type?.toLowerCase().includes(q) ||
+        item.resource_id?.toLowerCase().includes(q) ||
+        item.details?.toLowerCase().includes(q);
+
+      const matchesService = opsServiceFilter === "all" || item.service === opsServiceFilter;
+      const matchesAction = opsActionFilter === "all" || item.action === opsActionFilter;
+      const matchesActor = opsActorFilter === "all" || item.actor === opsActorFilter;
+
+      return matchesSearch && matchesService && matchesAction && matchesActor;
+    });
+  }, [opsAudit, opsSearch, opsServiceFilter, opsActionFilter, opsActorFilter]);
+
+  if (!session?.token) {
+    return (
+      <div className="page">
+        <header className="header">
+          <h1>Global Ops Platform</h1>
+          <p>Secure login required</p>
+        </header>
+        <section className="panel" style={{ marginBottom: "1rem" }}>
+          <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+            {nav.map((item) => (
+              <NavButton key={item} active={page === item} onClick={() => setPage(item)}>
+                {item.charAt(0).toUpperCase() + item.slice(1)}
+              </NavButton>
+            ))}
+          </div>
+        </section>
+        <section className="panel" style={{ maxWidth: "520px", margin: "0 auto" }}>
+          <h2>Login</h2>
+          <div className="form">
+            <input placeholder="Username" value={loginForm.username} onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })} />
+            <input type="password" placeholder="Password" value={loginForm.password} onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })} />
+            <button type="button" onClick={login} disabled={loading}>Login</button>
+          </div>
+          <p className="small">Demo users: viewer/viewer123, operator/operator123, admin/admin123</p>
+          {authMessage && <p className="small">{authMessage}</p>}
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page">
+      <header className="header">
+        <h1>Global Ops Platform</h1>
+        <p>Workforce device operations, support automation, print assurance, experience monitoring, and security correlation</p>
+      </header>
+
+      <section className="panel" style={{ marginBottom: "1rem" }}>
+        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", marginBottom: "1rem" }}>
+          {nav.map((item) => (
+            <NavButton key={item} active={page === item} onClick={() => setPage(item)}>
+              {item.charAt(0).toUpperCase() + item.slice(1)}
+            </NavButton>
+          ))}
+        </div>
+
+        <div className="form">
+          <input value={session.username} disabled />
+          <input value={session.role} disabled />
+          <button type="button" onClick={logout}>Logout</button>
+        </div>
+        {authMessage && <p className="small">{authMessage}</p>}
+      </section>
+
+      {page === "dashboard" && (
+        <>
+          <section className="cards">
+            <KpiCard title="Total Devices" value={devices.length} subtitle="Managed endpoint inventory" />
+            <KpiCard title="Open Cases" value={openCases} subtitle="Cases not yet closed" />
+            <KpiCard title="Print Alerts" value={printersNeedingAttention} subtitle="Printers needing attention" />
+            <KpiCard title="Degraded Experiences" value={degradedExperiences} subtitle="Non-healthy app/user experience" />
+            <KpiCard title="Active Security Events" value={activeSecurityEvents} subtitle="Open or investigating alerts" />
+            <KpiCard title="Ops Audit Rows" value={opsAudit.length} subtitle="Combined activity across services" />
+          </section>
+
+          <section className="grid">
+            <MiniBarChart title="Devices by Status" data={deviceStatusCounts} />
+            <MiniBarChart title="Cases by Status" data={caseStatusCounts} />
+            <MiniBarChart title="Printers by Queue Status" data={printQueueCounts} />
+            <MiniBarChart title="Security by Severity" data={securitySeverityCounts} />
+          </section>
+        </>
+      )}
+
+      {page === "devices" && (
+        <main className="grid">
+          <section className="panel">
+            <h2>Register Device</h2>
+            <form onSubmit={submitDevice} className="form">
+              <input placeholder="Device ID" value={deviceForm.device_id} onChange={(e) => setDeviceForm({ ...deviceForm, device_id: e.target.value })} disabled={!canEdit} required />
+              <input placeholder="Serial Number" value={deviceForm.serial_number} onChange={(e) => setDeviceForm({ ...deviceForm, serial_number: e.target.value })} disabled={!canEdit} required />
+              <input placeholder="User Name" value={deviceForm.user_name} onChange={(e) => setDeviceForm({ ...deviceForm, user_name: e.target.value })} disabled={!canEdit} required />
+              <select value={deviceForm.region} onChange={(e) => setDeviceForm({ ...deviceForm, region: e.target.value })} disabled={!canEdit}>
+                {(deviceMeta.regions || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <input placeholder="Model" value={deviceForm.model} onChange={(e) => setDeviceForm({ ...deviceForm, model: e.target.value })} disabled={!canEdit} required />
+              <select value={deviceForm.status} onChange={(e) => setDeviceForm({ ...deviceForm, status: e.target.value })} disabled={!canEdit}>
+                {(deviceMeta.statuses || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <input placeholder="Firmware Version" value={deviceForm.firmware_version} onChange={(e) => setDeviceForm({ ...deviceForm, firmware_version: e.target.value })} disabled={!canEdit} required />
+              <button type="submit" disabled={!canEdit || loading}>Add Device</button>
+            </form>
+            {deviceMessage && <p className="small">{deviceMessage}</p>}
+          </section>
+
+          <section className="panel">
+            <h2>Devices</h2>
+            <div className="tableWrap">
+              <table>
+                <thead><tr><th>ID</th><th>User</th><th>Region</th><th>Model</th><th>Status</th></tr></thead>
+                <tbody>
+                  {devices.map((d) => (
+                    <tr key={d.device_id}>
+                      <td>{d.device_id}</td>
+                      <td>{d.user_name}</td>
+                      <td>{d.region}</td>
+                      <td>{d.model}</td>
+                      <td>{d.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </main>
+      )}
+
+      {page === "cases" && (
+        <main className="grid">
+          {editingCase && (
+            <EditPanel title={`Edit Case: ${editingCase.case_id}`} onClose={() => setEditingCase(null)}>
+              <form onSubmit={saveCaseEdit} className="form">
+                <input value={editingCase.case_id} disabled />
+                <input value={editingCase.device_id} disabled />
+                <select value={editingCase.region} onChange={(e) => setEditingCase({ ...editingCase, region: e.target.value })}>
+                  {(caseMeta.regions || []).map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+                <select value={editingCase.severity} onChange={(e) => setEditingCase({ ...editingCase, severity: e.target.value })}>
+                  {(caseMeta.severities || []).map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+                <select value={editingCase.status} onChange={(e) => setEditingCase({ ...editingCase, status: e.target.value })}>
+                  {(caseMeta.statuses || []).map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+                <textarea value={editingCase.summary} onChange={(e) => setEditingCase({ ...editingCase, summary: e.target.value })} required />
+                <button type="submit" disabled={loading}>Save Case</button>
+              </form>
+            </EditPanel>
+          )}
+
+          <section className="panel">
+            <h2>Create Support Case</h2>
+            <form onSubmit={submitCase} className="form">
+              <input placeholder="Case ID" value={caseForm.case_id} onChange={(e) => setCaseForm({ ...caseForm, case_id: e.target.value })} disabled={!canEdit} required />
+              <input placeholder="Device ID" value={caseForm.device_id} onChange={(e) => setCaseForm({ ...caseForm, device_id: e.target.value })} disabled={!canEdit} required />
+              <select value={caseForm.region} onChange={(e) => setCaseForm({ ...caseForm, region: e.target.value })} disabled={!canEdit}>
+                {(caseMeta.regions || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <select value={caseForm.severity} onChange={(e) => setCaseForm({ ...caseForm, severity: e.target.value })} disabled={!canEdit}>
+                {(caseMeta.severities || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <select value={caseForm.status} onChange={(e) => setCaseForm({ ...caseForm, status: e.target.value })} disabled={!canEdit}>
+                {(caseMeta.statuses || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <textarea placeholder="Summary" value={caseForm.summary} onChange={(e) => setCaseForm({ ...caseForm, summary: e.target.value })} disabled={!canEdit} required />
+              <button type="submit" disabled={!canEdit || loading}>Create Case</button>
+            </form>
+            {caseMessage && <p className="small">{caseMessage}</p>}
+          </section>
+
+          <section className="panel">
+            <h2>Cases</h2>
+            <div className="tableWrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Device</th>
+                    <th>Region</th>
+                    <th>Severity</th>
+                    <th>Status</th>
+                    <th>Action 1</th>
+                    <th>Action 2</th>
+                    <th>Action 3</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cases.map((c) => (
+                    <tr key={c.case_id}>
+                      <td>{c.case_id}</td>
+                      <td>{c.device_id}</td>
+                      <td>{c.region}</td>
+                      <td>{c.severity}</td>
+                      <td>{c.status}</td>
+                      <td>{canEdit ? <button type="button" onClick={() => setEditingCase({ ...c })} disabled={loading}>Edit</button> : <span>Read only</span>}</td>
+                      <td>{canEdit ? (c.status !== "closed" ? <button type="button" onClick={() => closeCase(c.case_id)} disabled={loading}>Close</button> : <span>Closed</span>) : <span>Read only</span>}</td>
+                      <td>{isAdmin ? <button type="button" onClick={() => deleteCase(c.case_id)} disabled={loading}>Delete</button> : <span>No access</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {caseMessage && <p className="small">{caseMessage}</p>}
+          </section>
+        </main>
+      )}
+
+      {page === "print" && (
+        <main className="grid">
+          {editingPrinter && (
+            <EditPanel title={`Edit Printer: ${editingPrinter.printer_id}`} onClose={() => setEditingPrinter(null)}>
+              <form onSubmit={savePrinterEdit} className="form">
+                <input value={editingPrinter.printer_id} disabled />
+                <input value={editingPrinter.site_name} onChange={(e) => setEditingPrinter({ ...editingPrinter, site_name: e.target.value })} required />
+                <select value={editingPrinter.region} onChange={(e) => setEditingPrinter({ ...editingPrinter, region: e.target.value })}>
+                  {(printMeta.regions || []).map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+                <select value={editingPrinter.queue_status} onChange={(e) => setEditingPrinter({ ...editingPrinter, queue_status: e.target.value })}>
+                  {(printMeta.queue_statuses || []).map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+                <select value={editingPrinter.printer_status} onChange={(e) => setEditingPrinter({ ...editingPrinter, printer_status: e.target.value })}>
+                  {(printMeta.printer_statuses || []).map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+                <input type="number" value={editingPrinter.toner_level} onChange={(e) => setEditingPrinter({ ...editingPrinter, toner_level: e.target.value })} required />
+                <input type="number" value={editingPrinter.failed_jobs} onChange={(e) => setEditingPrinter({ ...editingPrinter, failed_jobs: e.target.value })} required />
+                <input value={editingPrinter.model} onChange={(e) => setEditingPrinter({ ...editingPrinter, model: e.target.value })} required />
+                <button type="submit" disabled={loading}>Save Printer</button>
+              </form>
+            </EditPanel>
+          )}
+
+          <section className="panel">
+            <h2>Register Printer</h2>
+            <form onSubmit={submitPrinter} className="form">
+              <input placeholder="Printer ID" value={printForm.printer_id} onChange={(e) => setPrintForm({ ...printForm, printer_id: e.target.value })} disabled={!canEdit} required />
+              <input placeholder="Site Name" value={printForm.site_name} onChange={(e) => setPrintForm({ ...printForm, site_name: e.target.value })} disabled={!canEdit} required />
+              <select value={printForm.region} onChange={(e) => setPrintForm({ ...printForm, region: e.target.value })} disabled={!canEdit}>
+                {(printMeta.regions || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <select value={printForm.queue_status} onChange={(e) => setPrintForm({ ...printForm, queue_status: e.target.value })} disabled={!canEdit}>
+                {(printMeta.queue_statuses || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <select value={printForm.printer_status} onChange={(e) => setPrintForm({ ...printForm, printer_status: e.target.value })} disabled={!canEdit}>
+                {(printMeta.printer_statuses || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <input type="number" placeholder="Toner Level" value={printForm.toner_level} onChange={(e) => setPrintForm({ ...printForm, toner_level: e.target.value })} disabled={!canEdit} required />
+              <input type="number" placeholder="Failed Jobs" value={printForm.failed_jobs} onChange={(e) => setPrintForm({ ...printForm, failed_jobs: e.target.value })} disabled={!canEdit} required />
+              <input placeholder="Model" value={printForm.model} onChange={(e) => setPrintForm({ ...printForm, model: e.target.value })} disabled={!canEdit} required />
+              <button type="submit" disabled={!canEdit || loading}>Add Printer</button>
+            </form>
+            {printMessage && <p className="small">{printMessage}</p>}
+          </section>
+
+          <section className="panel">
+            <h2>Printers</h2>
+            <div className="tableWrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Site</th>
+                    <th>Region</th>
+                    <th>Queue</th>
+                    <th>Printer</th>
+                    <th>Toner</th>
+                    <th>Failed Jobs</th>
+                    <th>Action 1</th>
+                    <th>Action 2</th>
+                    <th>Action 3</th>
+                    <th>Action 4</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {printers.map((p) => (
+                    <tr key={p.printer_id}>
+                      <td>{p.printer_id}</td>
+                      <td>{p.site_name}</td>
+                      <td>{p.region}</td>
+                      <td>{p.queue_status}</td>
+                      <td>{p.printer_status}</td>
+                      <td>{p.toner_level}</td>
+                      <td>{p.failed_jobs}</td>
+                      <td>{canEdit ? <button type="button" onClick={() => setEditingPrinter({ ...p })} disabled={loading}>Edit</button> : <span>Read only</span>}</td>
+                      <td>{canEdit ? <button type="button" onClick={() => markPrinterState(p.printer_id, "healthy", "online")} disabled={loading}>Mark Online</button> : <span>Read only</span>}</td>
+                      <td>{canEdit ? <button type="button" onClick={() => markPrinterState(p.printer_id, "degraded", "warning")} disabled={loading}>Mark Warning</button> : <span>Read only</span>}</td>
+                      <td>{isAdmin ? <button type="button" onClick={() => deletePrinter(p.printer_id)} disabled={loading}>Delete</button> : <span>No access</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {printMessage && <p className="small">{printMessage}</p>}
+          </section>
+        </main>
+      )}
+
+      {page === "experience" && (
+        <main className="grid">
+          {editingExperience && (
+            <EditPanel title={`Edit Experience: ${editingExperience.endpoint_id}`} onClose={() => setEditingExperience(null)}>
+              <form onSubmit={saveExperienceEdit} className="form">
+                <input value={editingExperience.endpoint_id} disabled />
+                <input value={editingExperience.app_name} onChange={(e) => setEditingExperience({ ...editingExperience, app_name: e.target.value })} required />
+                <select value={editingExperience.region} onChange={(e) => setEditingExperience({ ...editingExperience, region: e.target.value })}>
+                  {(experienceMeta.regions || []).map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+                <select value={editingExperience.status} onChange={(e) => setEditingExperience({ ...editingExperience, status: e.target.value })}>
+                  {(experienceMeta.statuses || []).map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+                <input type="number" step="0.1" value={editingExperience.latency_ms} onChange={(e) => setEditingExperience({ ...editingExperience, latency_ms: e.target.value })} required />
+                <input type="number" step="0.01" value={editingExperience.availability_pct} onChange={(e) => setEditingExperience({ ...editingExperience, availability_pct: e.target.value })} required />
+                <input type="number" step="0.01" value={editingExperience.error_rate_pct} onChange={(e) => setEditingExperience({ ...editingExperience, error_rate_pct: e.target.value })} required />
+                <input type="number" value={editingExperience.active_users} onChange={(e) => setEditingExperience({ ...editingExperience, active_users: e.target.value })} required />
+                <button type="submit" disabled={loading}>Save Experience</button>
+              </form>
+            </EditPanel>
+          )}
+
+          <section className="panel">
+            <h2>Register Experience</h2>
+            <form onSubmit={submitExperience} className="form">
+              <input placeholder="Endpoint ID" value={experienceForm.endpoint_id} onChange={(e) => setExperienceForm({ ...experienceForm, endpoint_id: e.target.value })} disabled={!canEdit} required />
+              <input placeholder="App Name" value={experienceForm.app_name} onChange={(e) => setExperienceForm({ ...experienceForm, app_name: e.target.value })} disabled={!canEdit} required />
+              <select value={experienceForm.region} onChange={(e) => setExperienceForm({ ...experienceForm, region: e.target.value })} disabled={!canEdit}>
+                {(experienceMeta.regions || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <select value={experienceForm.status} onChange={(e) => setExperienceForm({ ...experienceForm, status: e.target.value })} disabled={!canEdit}>
+                {(experienceMeta.statuses || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <input type="number" step="0.1" placeholder="Latency ms" value={experienceForm.latency_ms} onChange={(e) => setExperienceForm({ ...experienceForm, latency_ms: e.target.value })} disabled={!canEdit} required />
+              <input type="number" step="0.01" placeholder="Availability %" value={experienceForm.availability_pct} onChange={(e) => setExperienceForm({ ...experienceForm, availability_pct: e.target.value })} disabled={!canEdit} required />
+              <input type="number" step="0.01" placeholder="Error Rate %" value={experienceForm.error_rate_pct} onChange={(e) => setExperienceForm({ ...experienceForm, error_rate_pct: e.target.value })} disabled={!canEdit} required />
+              <input type="number" placeholder="Active Users" value={experienceForm.active_users} onChange={(e) => setExperienceForm({ ...experienceForm, active_users: e.target.value })} disabled={!canEdit} required />
+              <button type="submit" disabled={!canEdit || loading}>Add Experience</button>
+            </form>
+            {experienceMessage && <p className="small">{experienceMessage}</p>}
+          </section>
+
+          <section className="panel">
+            <h2>Experiences</h2>
+            <div className="tableWrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Endpoint</th>
+                    <th>App</th>
+                    <th>Region</th>
+                    <th>Status</th>
+                    <th>Latency</th>
+                    <th>Availability</th>
+                    <th>Error Rate</th>
+                    <th>Users</th>
+                    <th>Action 1</th>
+                    <th>Action 2</th>
+                    <th>Action 3</th>
+                    <th>Action 4</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {experiences.map((e) => (
+                    <tr key={e.endpoint_id}>
+                      <td>{e.endpoint_id}</td>
+                      <td>{e.app_name}</td>
+                      <td>{e.region}</td>
+                      <td>{e.status}</td>
+                      <td>{e.latency_ms}</td>
+                      <td>{e.availability_pct}</td>
+                      <td>{e.error_rate_pct}</td>
+                      <td>{e.active_users}</td>
+                      <td>{canEdit ? <button type="button" onClick={() => setEditingExperience({ ...e })} disabled={loading}>Edit</button> : <span>Read only</span>}</td>
+                      <td>{canEdit ? <button type="button" onClick={() => markExperienceStatus(e.endpoint_id, "healthy")} disabled={loading}>Mark Healthy</button> : <span>Read only</span>}</td>
+                      <td>{canEdit ? <button type="button" onClick={() => markExperienceStatus(e.endpoint_id, "degraded")} disabled={loading}>Mark Degraded</button> : <span>Read only</span>}</td>
+                      <td>{isAdmin ? <button type="button" onClick={() => deleteExperience(e.endpoint_id)} disabled={loading}>Delete</button> : <span>No access</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {experienceMessage && <p className="small">{experienceMessage}</p>}
+          </section>
+        </main>
+      )}
+
+      {page === "security" && (
+        <main className="grid">
+          {editingSecurity && (
+            <EditPanel title={`Edit Security Event: ${editingSecurity.event_id}`} onClose={() => setEditingSecurity(null)}>
+              <form onSubmit={saveSecurityEdit} className="form">
+                <input value={editingSecurity.event_id} disabled />
+                <input value={editingSecurity.title} onChange={(e) => setEditingSecurity({ ...editingSecurity, title: e.target.value })} required />
+                <select value={editingSecurity.source} onChange={(e) => setEditingSecurity({ ...editingSecurity, source: e.target.value })}>
+                  {(securityMeta.sources || []).map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+                <select value={editingSecurity.severity} onChange={(e) => setEditingSecurity({ ...editingSecurity, severity: e.target.value })}>
+                  {(securityMeta.severities || []).map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+                <select value={editingSecurity.region} onChange={(e) => setEditingSecurity({ ...editingSecurity, region: e.target.value })}>
+                  {(securityMeta.regions || []).map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+                <select value={editingSecurity.status} onChange={(e) => setEditingSecurity({ ...editingSecurity, status: e.target.value })}>
+                  {(securityMeta.statuses || []).map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+                <input value={editingSecurity.asset_id} onChange={(e) => setEditingSecurity({ ...editingSecurity, asset_id: e.target.value })} required />
+                <input value={editingSecurity.correlation_key} onChange={(e) => setEditingSecurity({ ...editingSecurity, correlation_key: e.target.value })} required />
+                <textarea value={editingSecurity.description} onChange={(e) => setEditingSecurity({ ...editingSecurity, description: e.target.value })} required />
+                <button type="submit" disabled={loading}>Save Security Event</button>
+              </form>
+            </EditPanel>
+          )}
+
+          <section className="panel">
+            <h2>Create Security Event</h2>
+            <form onSubmit={submitSecurityEvent} className="form">
+              <input placeholder="Event ID" value={securityForm.event_id} onChange={(e) => setSecurityForm({ ...securityForm, event_id: e.target.value })} disabled={!canEdit} required />
+              <input placeholder="Title" value={securityForm.title} onChange={(e) => setSecurityForm({ ...securityForm, title: e.target.value })} disabled={!canEdit} required />
+              <select value={securityForm.source} onChange={(e) => setSecurityForm({ ...securityForm, source: e.target.value })} disabled={!canEdit}>
+                {(securityMeta.sources || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <select value={securityForm.severity} onChange={(e) => setSecurityForm({ ...securityForm, severity: e.target.value })} disabled={!canEdit}>
+                {(securityMeta.severities || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <select value={securityForm.region} onChange={(e) => setSecurityForm({ ...securityForm, region: e.target.value })} disabled={!canEdit}>
+                {(securityMeta.regions || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <select value={securityForm.status} onChange={(e) => setSecurityForm({ ...securityForm, status: e.target.value })} disabled={!canEdit}>
+                {(securityMeta.statuses || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <input placeholder="Asset ID" value={securityForm.asset_id} onChange={(e) => setSecurityForm({ ...securityForm, asset_id: e.target.value })} disabled={!canEdit} required />
+              <input placeholder="Correlation Key" value={securityForm.correlation_key} onChange={(e) => setSecurityForm({ ...securityForm, correlation_key: e.target.value })} disabled={!canEdit} required />
+              <textarea placeholder="Description" value={securityForm.description} onChange={(e) => setSecurityForm({ ...securityForm, description: e.target.value })} disabled={!canEdit} required />
+              <button type="submit" disabled={!canEdit || loading}>Create Security Event</button>
+            </form>
+            {securityMessage && <p className="small">{securityMessage}</p>}
+          </section>
+
+          <section className="panel">
+            <h2>Security Events</h2>
+            <div className="tableWrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Event</th>
+                    <th>Title</th>
+                    <th>Source</th>
+                    <th>Severity</th>
+                    <th>Region</th>
+                    <th>Status</th>
+                    <th>Asset</th>
+                    <th>Correlation</th>
+                    <th>Action 1</th>
+                    <th>Action 2</th>
+                    <th>Action 3</th>
+                    <th>Action 4</th>
+                    <th>Action 5</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {securityEvents.map((s) => (
+                    <tr key={s.event_id}>
+                      <td>{s.event_id}</td>
+                      <td>{s.title}</td>
+                      <td>{s.source}</td>
+                      <td>{s.severity}</td>
+                      <td>{s.region}</td>
+                      <td>{s.status}</td>
+                      <td>{s.asset_id}</td>
+                      <td>{s.correlation_key}</td>
+                      <td>{canEdit ? <button type="button" onClick={() => setEditingSecurity({ ...s })} disabled={loading}>Edit</button> : <span>Read only</span>}</td>
+                      <td>{canEdit ? <button type="button" onClick={() => markSecurityStatus(s.event_id, "investigating")} disabled={loading}>Investigate</button> : <span>Read only</span>}</td>
+                      <td>{canEdit ? <button type="button" onClick={() => markSecurityStatus(s.event_id, "contained")} disabled={loading}>Contain</button> : <span>Read only</span>}</td>
+                      <td>{canEdit ? <button type="button" onClick={() => markSecurityStatus(s.event_id, "closed")} disabled={loading}>Close</button> : <span>Read only</span>}</td>
+                      <td>{isAdmin ? <button type="button" onClick={() => deleteSecurityEvent(s.event_id)} disabled={loading}>Delete</button> : <span>No access</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {securityMessage && <p className="small">{securityMessage}</p>}
+          </section>
+        </main>
+      )}
+
+      {page === "operations" && (
+        <main className="grid">
+          <section className="panel">
+            <h2>Operations Activity</h2>
+            <div className="form" style={{ marginBottom: "1rem" }}>
+              <input placeholder="Search actor, service, action, resource, or details" value={opsSearch} onChange={(e) => setOpsSearch(e.target.value)} />
+              <select value={opsServiceFilter} onChange={(e) => setOpsServiceFilter(e.target.value)}>
+                <option value="all">All services</option>
+                {opServices.map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <select value={opsActionFilter} onChange={(e) => setOpsActionFilter(e.target.value)}>
+                <option value="all">All actions</option>
+                {opActions.map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <select value={opsActorFilter} onChange={(e) => setOpsActorFilter(e.target.value)}>
+                <option value="all">All actors</option>
+                {opActors.map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+              <button type="button" onClick={() => loadData()} disabled={loading}>Refresh</button>
+            </div>
+
+            <div className="tableWrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Timestamp</th>
+                    <th>Service</th>
+                    <th>Actor</th>
+                    <th>Role</th>
+                    <th>Action</th>
+                    <th>Resource Type</th>
+                    <th>Resource ID</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredOpsAudit.map((item, idx) => (
+                    <tr key={`${item.service}-${item.id}-${idx}`}>
+                      <td>{item.timestamp}</td>
+                      <td>{item.service}</td>
+                      <td>{item.actor}</td>
+                      <td>{item.role}</td>
+                      <td>{item.action}</td>
+                      <td>{item.resource_type}</td>
+                      <td>{item.resource_id}</td>
+                      <td>{item.details}</td>
+                    </tr>
+                  ))}
+                  {filteredOpsAudit.length === 0 && <tr><td colSpan="8">No audit rows match the current filters.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </main>
+      )}
+    </div>
+  );
+}

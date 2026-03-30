@@ -1,0 +1,126 @@
+services:
+  device-registry-service:
+    build:
+      context: ./services/device-registry-service
+    container_name: gop-device-registry
+    restart: unless-stopped
+    ports:
+      - "${DEVICE_REGISTRY_PORT:-8001}:8001"
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  print-assurance-service:
+    build:
+      context: ./services/print-assurance-service
+    container_name: gop-print-assurance
+    restart: unless-stopped
+    ports:
+      - "${PRINT_ASSURANCE_PORT:-8002}:8002"
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  experience-monitor-service:
+    build:
+      context: ./services/experience-monitor-service
+    container_name: gop-experience-monitor
+    restart: unless-stopped
+    ports:
+      - "${EXPERIENCE_MONITOR_PORT:-8003}:8003"
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  support-automation-service:
+    build:
+      context: ./services/support-automation-service
+    container_name: gop-support-automation
+    restart: unless-stopped
+    ports:
+      - "${SUPPORT_AUTOMATION_PORT:-8004}:8004"
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  security-correlation-service:
+    build:
+      context: ./services/security-correlation-service
+    container_name: gop-security-correlation
+    restart: unless-stopped
+    ports:
+      - "${SECURITY_CORRELATION_PORT:-8005}:8005"
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8005/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: gop-frontend
+    restart: unless-stopped
+    expose:
+      - "80"
+    depends_on:
+      device-registry-service:
+        condition: service_healthy
+      print-assurance-service:
+        condition: service_healthy
+      experience-monitor-service:
+        condition: service_healthy
+      support-automation-service:
+        condition: service_healthy
+      security-correlation-service:
+        condition: service_healthy
+
+  reverse-proxy:
+    image: nginx:alpine
+    container_name: gop-reverse-proxy
+    restart: unless-stopped
+    ports:
+      - "${PUBLIC_HTTP_PORT:-8080}:80"
+    volumes:
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      frontend:
+        condition: service_started
+      device-registry-service:
+        condition: service_healthy
+      print-assurance-service:
+        condition: service_healthy
+      experience-monitor-service:
+        condition: service_healthy
+      support-automation-service:
+        condition: service_healthy
+      security-correlation-service:
+        condition: service_healthy

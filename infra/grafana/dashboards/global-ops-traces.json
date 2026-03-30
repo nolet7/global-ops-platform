@@ -1,0 +1,63 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "graphTooltip": 0,
+  "panels": [
+    {
+      "type": "text",
+      "title": "Trace Search Guide",
+      "gridPos": { "h": 6, "w": 24, "x": 0, "y": 0 },
+      "options": {
+        "mode": "markdown",
+        "content": "# Global Ops Trace Dashboard\n\nUse **Explore > Tempo** for deep trace inspection.\n\nKnown working services:\n- device-registry-service\n- support-automation-service\n- print-assurance-service\n- experience-monitor-service\n- security-correlation-service\n\nKnown working span names:\n- GET /devices\n- GET /cases\n- GET /printers\n- GET /experiences\n- GET /events"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Trace Volume",
+      "datasource": {
+        "type": "tempo",
+        "uid": "P214B5B846CF3925F"
+      },
+      "targets": [
+        {
+          "queryType": "search",
+          "refId": "A",
+          "serviceName": "",
+          "limit": 20
+        }
+      ],
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 }
+    },
+    {
+      "type": "table",
+      "title": "Recent Trace Targets",
+      "datasource": {
+        "type": "tempo",
+        "uid": "P214B5B846CF3925F"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "traceql",
+          "query": "{ name = \"GET /printers\" }"
+        }
+      ],
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 }
+    }
+  ],
+  "schemaVersion": 39,
+  "style": "dark",
+  "tags": ["global-ops", "traces", "tempo"],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "title": "Global Ops Traces",
+  "version": 1
+}

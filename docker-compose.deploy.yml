@@ -1,0 +1,16 @@
+services:
+  reverse-proxy:
+    image: nginx:alpine
+    container_name: gop-reverse-proxy
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - frontend-ops-portal
+      - device-registry-service
+      - print-assurance-service
+      - experience-monitor-service
+      - support-automation-service
+      - security-correlation-service

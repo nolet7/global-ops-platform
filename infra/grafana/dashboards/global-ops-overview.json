@@ -1,0 +1,30 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "graphTooltip": 0,
+  "panels": [
+    {
+      "type": "text",
+      "title": "Global Ops Overview",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 0 },
+      "options": {
+        "mode": "markdown",
+        "content": "# Global Ops Platform\n\nTelemetry is reaching the collector and Tempo.\n\nOpen **Explore** and select **Tempo**.\n\nSearch for these services:\n- device-registry-service\n- support-automation-service\n- print-assurance-service\n- experience-monitor-service\n- security-correlation-service"
+      }
+    }
+  ],
+  "schemaVersion": 39,
+  "style": "dark",
+  "tags": ["global-ops", "tempo"],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "title": "Global Ops Overview",
+  "version": 1
+}

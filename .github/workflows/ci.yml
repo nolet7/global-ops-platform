@@ -1,0 +1,48 @@
+name: global-ops-platform-ci
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build stack
+        run: docker compose build
+
+      - name: Start stack
+        run: |
+          docker compose up -d
+          docker compose -f docker-compose.yml -f docker-compose.deploy.yml up -d reverse-proxy
+          sleep 15
+
+      - name: Validate endpoints
+        run: |
+          curl -f http://localhost:3001
+          curl -f http://localhost:8080
+          curl -f http://localhost:8001/health
+          curl -f http://localhost:8002/health
+          curl -f http://localhost:8003/health
+          curl -f http://localhost:8004/health
+          curl -f http://localhost:8005/health
+
+      - name: Validate login
+        run: |
+          curl -f -X POST http://localhost:8080/auth/login \
+            -H "Content-Type: application/json" \
+            -d '{"username":"admin","password":"admin123"}'
+
+      - name: Stop stack
+        if: always()
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.deploy.yml down || true
+          docker compose down || true
