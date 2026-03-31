@@ -1,3 +1,4 @@
+from prometheus_fastapi_instrumentator import Instrumentator
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -11,6 +12,9 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 app = FastAPI(title="security-correlation-service")
 
+
+
+Instrumentator().instrument(app).expose(app, endpoint="/metrics")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[

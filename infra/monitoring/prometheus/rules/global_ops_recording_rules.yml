@@ -1,0 +1,56 @@
+groups:
+  - name: global-ops-platform-recording
+    interval: 30s
+    rules:
+      - record: job:http_requests:rate5m
+        expr: |
+          sum by (job, service) (
+            rate(http_requests_total{
+              job=~"device-registry-service|print-assurance-service|experience-monitor-service|support-automation-service|security-correlation-service"
+            }[5m])
+          )
+
+      - record: job:http_requests_errors:rate5m
+        expr: |
+          sum by (job, service) (
+            rate(http_requests_total{
+              job=~"device-registry-service|print-assurance-service|experience-monitor-service|support-automation-service|security-correlation-service",
+              status=~"5.."
+            }[5m])
+          )
+
+      - record: job:http_requests_errors_per_requests:ratio5m
+        expr: |
+          job:http_requests_errors:rate5m
+          /
+          clamp_min(job:http_requests:rate5m, 0.001)
+
+      - record: job:http_request_duration_seconds:p95_5m
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, job, service) (
+              rate(http_request_duration_seconds_bucket{
+                job=~"device-registry-service|print-assurance-service|experience-monitor-service|support-automation-service|security-correlation-service"
+              }[5m])
+            )
+          )
+
+      - record: job:http_request_duration_seconds:mean5m
+        expr: |
+          (
+            sum by (job, service) (
+              rate(http_request_duration_seconds_sum{
+                job=~"device-registry-service|print-assurance-service|experience-monitor-service|support-automation-service|security-correlation-service"
+              }[5m])
+            )
+          )
+          /
+          clamp_min(
+            sum by (job, service) (
+              rate(http_request_duration_seconds_count{
+                job=~"device-registry-service|print-assurance-service|experience-monitor-service|support-automation-service|security-correlation-service"
+              }[5m])
+            ),
+            0.001
+          )

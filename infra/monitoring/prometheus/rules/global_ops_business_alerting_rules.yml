@@ -1,0 +1,68 @@
+groups:
+  - name: global-ops-business-alerts
+    interval: 30s
+    rules:
+      - alert: SupportBusinessSuccessRateLow
+        expr: |
+          (
+            sum(rate(transactions_total{service_name="support-automation-service",status="success"}[5m]))
+            /
+            sum(rate(transactions_total{service_name="support-automation-service"}[5m]))
+          ) < 0.95
+        for: 2m
+        keep_firing_for: 2m
+        labels:
+          severity: warning
+          team: operations
+          service: support-automation-service
+          platform: global-ops
+          alert_type: business_slo
+        annotations:
+          summary: "Business success rate is low for support-automation-service"
+          description: "Business success rate has been below 95% for 2 minutes."
+          runbook_url: "https://internal/global-ops/runbooks/business-success-rate-low"
+          dashboard_url: "http://localhost:3000/d/global-ops-enterprise-observability/global-ops-enterprise-observability"
+
+      - alert: SupportBusinessErrorRateHigh
+        expr: |
+          (
+            sum(rate(transaction_errors_total{service_name="support-automation-service"}[5m]))
+            /
+            sum(rate(transactions_total{service_name="support-automation-service"}[5m]))
+          ) > 0.05
+        for: 2m
+        keep_firing_for: 2m
+        labels:
+          severity: warning
+          team: operations
+          service: support-automation-service
+          platform: global-ops
+          alert_type: business_errors
+        annotations:
+          summary: "Business error rate is high for support-automation-service"
+          description: "Business error rate has been above 5% for 2 minutes."
+          runbook_url: "https://internal/global-ops/runbooks/business-error-rate-high"
+          dashboard_url: "http://localhost:3000/d/global-ops-enterprise-observability/global-ops-enterprise-observability"
+
+      - alert: SupportBusinessBurnRateCritical
+        expr: |
+          (
+            (
+              sum(rate(transaction_errors_total{service_name="support-automation-service"}[1h]))
+              /
+              sum(rate(transactions_total{service_name="support-automation-service"}[1h]))
+            ) / (1 - 0.999)
+          ) > 10
+        for: 2m
+        keep_firing_for: 2m
+        labels:
+          severity: critical
+          team: operations
+          service: support-automation-service
+          platform: global-ops
+          alert_type: business_burn
+        annotations:
+          summary: "Business burn rate is critical for support-automation-service"
+          description: "Business error budget burn rate has been above 10 for 2 minutes."
+          runbook_url: "https://internal/global-ops/runbooks/business-burn-rate-critical"
+          dashboard_url: "http://localhost:3000/d/global-ops-enterprise-observability/global-ops-enterprise-observability"

@@ -1,0 +1,100 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+storage:
+  exemplars:
+    max_exemplars: 100000
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - alertmanager:9093
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets:
+          - prometheus:9090
+
+  - job_name: otel-collector
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - otel-collector:9464
+    relabel_configs:
+      - target_label: service
+        replacement: otel-collector
+      - target_label: team
+        replacement: operations
+      - target_label: platform
+        replacement: global-ops
+
+  - job_name: device-registry-service
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - device-registry-service:8000
+    relabel_configs:
+      - target_label: service
+        replacement: device-registry-service
+      - target_label: team
+        replacement: operations
+      - target_label: platform
+        replacement: global-ops
+
+  - job_name: print-assurance-service
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - print-assurance-service:8000
+    relabel_configs:
+      - target_label: service
+        replacement: print-assurance-service
+      - target_label: team
+        replacement: operations
+      - target_label: platform
+        replacement: global-ops
+
+  - job_name: experience-monitor-service
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - experience-monitor-service:8000
+    relabel_configs:
+      - target_label: service
+        replacement: experience-monitor-service
+      - target_label: team
+        replacement: operations
+      - target_label: platform
+        replacement: global-ops
+
+  - job_name: support-automation-service
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - support-automation-service:8000
+    relabel_configs:
+      - target_label: service
+        replacement: support-automation-service
+      - target_label: team
+        replacement: operations
+      - target_label: platform
+        replacement: global-ops
+
+  - job_name: security-correlation-service
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - security-correlation-service:8000
+    relabel_configs:
+      - target_label: service
+        replacement: security-correlation-service
+      - target_label: team
+        replacement: operations
+      - target_label: platform
+        replacement: global-ops

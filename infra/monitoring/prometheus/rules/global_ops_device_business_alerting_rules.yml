@@ -1,0 +1,68 @@
+groups:
+  - name: global-ops-device-business-alerts
+    interval: 30s
+    rules:
+      - alert: DeviceBusinessSuccessRateLow
+        expr: |
+          (
+            sum(rate(transactions_total{service_name="device-registry-service",status="success"}[5m]))
+            /
+            sum(rate(transactions_total{service_name="device-registry-service"}[5m]))
+          ) < 0.95
+        for: 2m
+        keep_firing_for: 2m
+        labels:
+          severity: warning
+          team: operations
+          service: device-registry-service
+          platform: global-ops
+          alert_type: business_slo
+        annotations:
+          summary: "Business success rate is low for device-registry-service"
+          description: "Business success rate has been below 95% for 2 minutes."
+          runbook_url: "https://internal/global-ops/runbooks/device-business-success-rate-low"
+          dashboard_url: "http://localhost:3000/d/global-ops-enterprise-observability/global-ops-enterprise-observability"
+
+      - alert: DeviceBusinessErrorRateHigh
+        expr: |
+          (
+            sum(rate(transaction_errors_total{service_name="device-registry-service"}[5m]))
+            /
+            sum(rate(transactions_total{service_name="device-registry-service"}[5m]))
+          ) > 0.05
+        for: 2m
+        keep_firing_for: 2m
+        labels:
+          severity: warning
+          team: operations
+          service: device-registry-service
+          platform: global-ops
+          alert_type: business_errors
+        annotations:
+          summary: "Business error rate is high for device-registry-service"
+          description: "Business error rate has been above 5% for 2 minutes."
+          runbook_url: "https://internal/global-ops/runbooks/device-business-error-rate-high"
+          dashboard_url: "http://localhost:3000/d/global-ops-enterprise-observability/global-ops-enterprise-observability"
+
+      - alert: DeviceBusinessBurnRateCritical
+        expr: |
+          (
+            (
+              sum(rate(transaction_errors_total{service_name="device-registry-service"}[1h]))
+              /
+              sum(rate(transactions_total{service_name="device-registry-service"}[1h]))
+            ) / (1 - 0.999)
+          ) > 10
+        for: 2m
+        keep_firing_for: 2m
+        labels:
+          severity: critical
+          team: operations
+          service: device-registry-service
+          platform: global-ops
+          alert_type: business_burn
+        annotations:
+          summary: "Business burn rate is critical for device-registry-service"
+          description: "Business error budget burn rate has been above 10 for 2 minutes."
+          runbook_url: "https://internal/global-ops/runbooks/device-business-burn-rate-critical"
+          dashboard_url: "http://localhost:3000/d/global-ops-enterprise-observability/global-ops-enterprise-observability"

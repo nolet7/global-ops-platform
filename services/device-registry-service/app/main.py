@@ -1,3 +1,4 @@
+from prometheus_fastapi_instrumentator import Instrumentator
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -10,9 +11,13 @@ from sqlalchemy import Column, Integer, String, Text, create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.models import Device
+from app.otel_business_metrics import timed_transaction
 
 app = FastAPI(title="device-registry-service")
 
+
+
+Instrumentator().instrument(app).expose(app, endpoint="/metrics")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -283,6 +288,11 @@ def get_device(device_id: str, authorization: str | None = Header(default=None))
 
 @app.post("/devices")
 def register_device(device: Device, authorization: str | None = Header(default=None)):
+    finish_metric = timed_transaction(
+        status="success",
+        user_tier="premium",
+        amount=149.99
+    )
     actor, role = require_auth(authorization)
     require_create_update(role)
     db = SessionLocal()
@@ -307,6 +317,7 @@ def register_device(device: Device, authorization: str | None = Header(default=N
         return {"message": "device registered", "device": serialize_device(row)}
     finally:
         db.close()
+        finish_metric()
 
 
 @app.put("/devices/{device_id}")
@@ -368,3 +379,16 @@ def delete_device(device_id: str, authorization: str | None = Header(default=Non
 @app.get("/")
 def root():
     return {"message": "device registry service running"}
+
+
+@app.get("/device-business-error")
+def device_business_error():
+    finish_metric = timed_transaction(
+        status="error",
+        user_tier="premium",
+        amount=149.99
+    )
+    try:
+        raise HTTPException(status_code=500, detail="simulated device business transaction failure")
+    finally:
+        finish_metric()

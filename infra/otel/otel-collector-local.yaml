@@ -7,19 +7,73 @@ receivers:
         endpoint: 0.0.0.0:4318
 
 processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+
   batch:
+    send_batch_size: 1024
+    timeout: 5s
+
+  resourcedetection:
+    detectors: [env, system]
+    timeout: 2s
+    override: false
+
+  tail_sampling:
+    decision_wait: 10s
+    num_traces: 50000
+    expected_new_traces_per_sec: 100
+    policies:
+      - name: keep-errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+
+      - name: keep-slow-traces
+        type: latency
+        latency:
+          threshold_ms: 2000
+
+      - name: keep-premium-users
+        type: string_attribute
+        string_attribute:
+          key: user.tier
+          values: ["premium", "vip"]
+
+      - name: baseline-probabilistic
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 5
 
 exporters:
-  debug:
-    verbosity: detailed
-  otlp_grpc/tempo:
+  otlp/tempo:
     endpoint: tempo:4317
     tls:
       insecure: true
+
+  prometheus:
+    endpoint: 0.0.0.0:9464
+    resource_to_telemetry_conversion:
+      enabled: true
+
+  debug:
+    verbosity: basic
 
 service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [batch]
-      exporters: [debug, otlp_grpc/tempo]
+      processors: [memory_limiter, resourcedetection, tail_sampling, batch]
+      exporters: [otlp/tempo, debug]
+
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, batch]
+      exporters: [prometheus, debug]
+
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, batch]
+      exporters: [debug]

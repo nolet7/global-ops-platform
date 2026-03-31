@@ -1,25 +1,20 @@
 # Global Ops Platform VM Deployment
 
-## Requirements
-- Ubuntu server or similar Linux VM
-- Docker installed
-- Docker Compose available
-- curl installed
-
-## Setup
+## 1. Clone the repo
 ```bash
-git clone <your-repo-url> ~/global-ops-platform
-cd ~/global-ops-platform
-cp .env.example .env
-Validate system
-./deploy/vm/system-check.sh
-Access
-Frontend: http://SERVER-IP:3200
-Device Registry: http://SERVER-IP:8001/health
-Print Assurance: http://SERVER-IP:8002/health
-Experience Monitor: http://SERVER-IP:8003/health
-Support Automation: http://SERVER-IP:8004/health
-Security Correlation: http://SERVER-IP:8005/health
-Validate
-./scripts/release-check.sh
+git clone https://github.com/nolet7/global-ops-platform.git
+cd global-ops-platform
+2. Check the VM
+./deploy/vm/check-host.sh
+3. Deploy
+./deploy/vm/deploy.sh
+4. Access
+Direct UI: http://SERVER-IP:3001
+Proxy UI: http://SERVER-IP:8080
+5. Demo credentials
+Username: admin
+Password: admin123
+6. Validate
+./scripts/validate-all.sh
 ./scripts/smoke-test.sh
+

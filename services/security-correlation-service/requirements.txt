@@ -9,3 +9,4 @@ opentelemetry-exporter-otlp-proto-grpc==1.28.2
 opentelemetry-instrumentation-fastapi==0.49b2
 opentelemetry-instrumentation-httpx==0.49b2
 opentelemetry-instrumentation-sqlalchemy==0.49b2
+prometheus-fastapi-instrumentator

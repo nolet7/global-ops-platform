@@ -1,0 +1,22 @@
+rule_files:
+  - ../prometheus/rules/global_ops_recording_rules.yml
+  - ../prometheus/rules/global_ops_alerting_rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  - name: support_automation_down_should_fire
+    interval: 30s
+    input_series:
+      - series: 'up{job="support-automation-service",service="support-automation-service"}'
+        values: '0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: SupportAutomationServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: support-automation-service
+              team: operations
+              platform: global-ops
+              alert_type: availability

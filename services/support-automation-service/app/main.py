@@ -1,9 +1,13 @@
 import os
+import time
+from prometheus_client import Counter, Histogram, Gauge, generate_latest, CONTENT_TYPE_LATEST
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException, Header, Query
+from fastapi import FastAPI
+from fastapi import HTTPException, Header, Query
+from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from jose import jwt, JWTError
 from pydantic import BaseModel
@@ -12,8 +16,38 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.models import SupportCase
 from app.observability import setup_tracing
+from app.otel_business_metrics import timed_transaction
 
 app = FastAPI(title="support-automation-service")
+
+# ===== SRE Metrics =====
+HTTP_REQUESTS_TOTAL = Counter(
+    "http_requests_total",
+    "Total HTTP requests",
+    ["service", "method", "path", "status"]
+)
+
+HTTP_REQUEST_ERRORS_TOTAL = Counter(
+    "http_request_errors_total",
+    "Total HTTP error requests",
+    ["service", "method", "path", "status"]
+)
+
+HTTP_REQUEST_DURATION_SECONDS = Histogram(
+    "http_request_duration_seconds",
+    "HTTP request duration in seconds",
+    ["service", "method", "path"],
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10)
+)
+
+HTTP_REQUESTS_IN_FLIGHT = Gauge(
+    "http_requests_in_flight",
+    "In-flight HTTP requests",
+    ["service"]
+)
+
+SERVICE_NAME_METRICS = "support-automation-service"
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -179,6 +213,78 @@ def write_audit(db, actor: str, role: str, action: str, resource_type: str, reso
         )
     )
 
+
+
+
+@app.middleware("http")
+async def prometheus_http_metrics(request, call_next):
+    path = request.url.path
+
+    # Skip metrics endpoint itself to avoid noisy self-scraping recursion
+    if path == "/metrics":
+        return await call_next(request)
+
+    HTTP_REQUESTS_IN_FLIGHT.labels(service=SERVICE_NAME_METRICS).inc()
+    start = time.perf_counter()
+
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    except Exception:
+        HTTP_REQUEST_ERRORS_TOTAL.labels(
+            service=SERVICE_NAME_METRICS,
+            method=request.method,
+            path=path,
+            status="500"
+        ).inc()
+        raise
+    finally:
+        duration = time.perf_counter() - start
+        HTTP_REQUEST_DURATION_SECONDS.labels(
+            service=SERVICE_NAME_METRICS,
+            method=request.method,
+            path=path
+        ).observe(duration)
+
+        HTTP_REQUESTS_TOTAL.labels(
+            service=SERVICE_NAME_METRICS,
+            method=request.method,
+            path=path,
+            status=str(status_code)
+        ).inc()
+
+        if status_code >= 400:
+            HTTP_REQUEST_ERRORS_TOTAL.labels(
+                service=SERVICE_NAME_METRICS,
+                method=request.method,
+                path=path,
+                status=str(status_code)
+            ).inc()
+
+        HTTP_REQUESTS_IN_FLIGHT.labels(service=SERVICE_NAME_METRICS).dec()
+
+
+
+
+@app.get("/slow")
+async def slow_endpoint(seconds: int = 5):
+    finish_metric = timed_transaction(
+        status="success",
+        user_tier="premium",
+        amount=249.99
+    )
+    try:
+        import asyncio
+        await asyncio.sleep(seconds)
+        return {"status": "ok", "slept_seconds": seconds}
+    finally:
+        finish_metric()
+
+@app.get("/metrics")
+def metrics():
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 @app.post("/auth/login")
 def login(payload: LoginRequest):
@@ -384,3 +490,25 @@ def delete_case(case_id: str, authorization: str | None = Header(default=None)):
 @app.get("/")
 def root():
     return {"message": "support automation service running"}
+
+@app.get("/test-error")
+async def test_error():
+    raise HTTPException(status_code=500, detail="synthetic test error")
+
+
+
+
+
+@app.get("/business-error")
+async def business_error():
+    finish_metric = timed_transaction(
+        status="error",
+        user_tier="premium",
+        amount=249.99
+    )
+    try:
+        import asyncio
+        await asyncio.sleep(1)
+        raise HTTPException(status_code=500, detail="simulated business transaction failure")
+    finally:
+        finish_metric()

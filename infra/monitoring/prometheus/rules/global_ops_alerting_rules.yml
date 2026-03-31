@@ -1,0 +1,92 @@
+groups:
+  - name: global-ops-platform-alerts
+    interval: 30s
+    rules:
+      - alert: GlobalOpsServiceDown
+        expr: |
+          up{
+            job=~"device-registry-service|print-assurance-service|experience-monitor-service|support-automation-service|security-correlation-service"
+          } == 0
+        for: 2m
+        keep_firing_for: 5m
+        labels:
+          severity: critical
+          team: operations
+          platform: global-ops
+          alert_type: availability
+        annotations:
+          summary: "{{ $labels.service }} is down"
+          description: "Prometheus has been unable to scrape {{ $labels.service }} for more than 2 minutes."
+          runbook_url: "https://internal/global-ops/runbooks/service-down"
+          dashboard_url: "http://localhost:3000"
+
+      - alert: GlobalOpsHighErrorRate
+        expr: |
+          job:http_requests_errors_per_requests:ratio5m{
+            job=~"device-registry-service|print-assurance-service|experience-monitor-service|support-automation-service|security-correlation-service"
+          } > 0.05
+        for: 10m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          team: operations
+          platform: global-ops
+          alert_type: errors
+        annotations:
+          summary: "High error rate in {{ $labels.service }}"
+          description: "5xx error ratio has been above 5% for 10 minutes on {{ $labels.service }}."
+          runbook_url: "https://internal/global-ops/runbooks/high-error-rate"
+          dashboard_url: "http://localhost:3000"
+
+      - alert: GlobalOpsCriticalErrorRate
+        expr: |
+          job:http_requests_errors_per_requests:ratio5m{
+            job=~"device-registry-service|print-assurance-service|experience-monitor-service|support-automation-service|security-correlation-service"
+          } > 0.15
+        for: 5m
+        keep_firing_for: 5m
+        labels:
+          severity: critical
+          team: operations
+          platform: global-ops
+          alert_type: errors
+        annotations:
+          summary: "Critical error rate in {{ $labels.service }}"
+          description: "5xx error ratio has been above 15% for 5 minutes on {{ $labels.service }}."
+          runbook_url: "https://internal/global-ops/runbooks/critical-error-rate"
+          dashboard_url: "http://localhost:3000"
+
+      - alert: GlobalOpsHighLatencyP95
+        expr: |
+          job:http_request_duration_seconds:p95_5m{
+            job=~"device-registry-service|print-assurance-service|experience-monitor-service|support-automation-service|security-correlation-service"
+          } > 1.5
+        for: 10m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          team: operations
+          platform: global-ops
+          alert_type: latency
+        annotations:
+          summary: "High p95 latency in {{ $labels.service }}"
+          description: "P95 latency is above 1.5 seconds for 10 minutes on {{ $labels.service }}."
+          runbook_url: "https://internal/global-ops/runbooks/high-latency"
+          dashboard_url: "http://localhost:3000"
+
+      - alert: GlobalOpsNoTraffic
+        expr: |
+          job:http_requests:rate5m{
+            job=~"device-registry-service|print-assurance-service|experience-monitor-service|support-automation-service|security-correlation-service"
+          } < 0.01
+        for: 15m
+        labels:
+          severity: info
+          team: operations
+          platform: global-ops
+          alert_type: traffic
+        annotations:
+          summary: "No traffic observed for {{ $labels.service }}"
+          description: "Request rate has been near zero for 15 minutes on {{ $labels.service }}."
+          runbook_url: "https://internal/global-ops/runbooks/no-traffic"
+          dashboard_url: "http://localhost:3000"
